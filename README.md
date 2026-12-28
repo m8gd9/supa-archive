@@ -1,16 +1,16 @@
 # supa-archive (tg-archiver)
 
-Личный архиватор Telegram: бот собирает сообщения, ссылки и медиа из чатов аккаунта,
-складывает их в SQLite и отдаёт через веб-интерфейс и экспорт.
+personal telegram archiver: the bot collects messages, links and media from the account's chats,
+stores them in sqlite and exposes them via a web interface and export.
 
-## Запуск
+## running
 
 ```bash
-cp .env.example .env   # заполнить BOT_TOKEN, OWNER_ID, API_ID, API_HASH
+cp .env.example .env   # fill in BOT_TOKEN, OWNER_ID, API_ID, API_HASH
 docker compose up -d --build
 ```
 
-Для локального запуска без Docker:
+for local runs without docker:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -19,34 +19,34 @@ set -a && . ./.env && set +a
 python -m app.main
 ```
 
-Сервер слушает `BIND_HOST:PORT` (по умолчанию `127.0.0.1:8092`). Наружу его публикует
-reverse proxy с HTTPS; `PUBLIC_URL` должен совпадать с публичным адресом.
+the server listens on `BIND_HOST:PORT` (default `127.0.0.1:8092`). expose it through an https
+reverse proxy; `PUBLIC_URL` must match the public address.
 
-## Использование
+## usage
 
-Отвечает только `OWNER_ID` и `ALLOWED_IDS`.
+only `OWNER_ID` and `ALLOWED_IDS` get responses.
 
-1. `/login +790...` — запрос кода; `/code NNNNN`; при 2FA — `/pass пароль`.
-2. Новые сообщения собираются автоматически; история подтягивается `/sync [--force]`.
-3. Команды: `/chats`, `/chat <имя|id>`, `/search <текст>`, `/export <чат> [days=N|--no-media|--json]`,
+1. `/login +790...` — request a code; `/code NNNNN`; for 2fa — `/pass password`.
+2. new messages are collected automatically; history is backfilled with `/sync [--force]`.
+3. commands: `/chats`, `/chat <name|id>`, `/search <text>`, `/export <chat> [days=N|--no-media|--json]`,
    `/webapp`, `/status`, `/logout`.
 
-Интерактивный вход через Telethon выполняется в терминале: `sh login.sh`.
+interactive telethon login is performed in the terminal: `sh login.sh`.
 
-## WebApp
+## webapp
 
-Команда `/webapp` выдаёт одноразовую ссылку на вход. Открывать ссылку нужно в браузере.
-`PUBLIC_URL` по умолчанию `http://127.0.0.1:8092`.
+the `/webapp` command issues a one-time login link. open the link in a browser.
+`PUBLIC_URL` defaults to `http://127.0.0.1:8092`.
 
-## Хранилище
+## storage
 
-- `DATA_DIR/archive.db` — SQLite
-- `DATA_DIR/media/` — медиа
-- `DATA_DIR/out/` — временные экспорты
-- `DATA_DIR/account.session` — сессия Telethon (не коммитить)
+- `DATA_DIR/archive.db` — sqlite
+- `DATA_DIR/media/` — media files
+- `DATA_DIR/out/` — temporary exports
+- `DATA_DIR/account.session` — telethon session (do not commit)
 
-## Безопасность
+## security
 
-- `.env`, `data/`, сессия, база и медиа в репозиторий не входят.
-- API-креды берутся на https://my.telegram.org/apps и принадлежат владельцу архива.
-- Бот видит только чаты аккаунта, под которым выполнен вход.
+- `.env`, `data/`, the session, database and media are not included in the repository.
+- api credentials are obtained from https://my.telegram.org/apps and belong to the archive owner.
+- the bot only sees chats of the account it is logged in with.
