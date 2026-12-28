@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Архив чатов</title>
+<style>
+:root{--bg:#0e1621;--card:#17212b;--card2:#1a2734;--text:#e9f0f8;--muted:#7f95ab;--own:#2b5278}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,Roboto,'Segoe UI',sans-serif;height:100dvh;display:flex;flex-direction:column}
+header{background:var(--card);border-bottom:1px solid #243647;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-shrink:0}
+#backBtn{display:none;background:none;border:none;color:#a9c5e0;font-size:22px;cursor:pointer;line-height:1}
+.back-title{font-weight:600;font-size:17px}
+.sub{font-size:12px;color:var(--muted);margin-left:auto}
+.searchbar{padding:8px 14px;background:var(--card);flex-shrink:0}
+#searchInput{width:100%;background:#2a3644;border:none;border-radius:10px;padding:10px 14px;color:var(--text);outline:none;font-size:15px}
+#searchInput::placeholder{color:#6e8297}
+main{flex:1;overflow-y:auto;padding-bottom:20px}
+.view{display:none}.view.active{display:block}
+.chat-item{display:flex;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid #223140;cursor:pointer}
+.chat-item:hover{background:var(--card2)}
+.avatar{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;background:linear-gradient(135deg,#5a76a8,#3c7fbe);color:#fff}
+.chat-main{flex:1;min-width:0}
+.chat-name{font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-meta{font-size:13px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.login-card{max-width:440px;margin:60px auto;padding:20px;background:var(--card);border-radius:14px;text-align:center}
+.login-card h2{font-size:18px;margin-bottom:10px}
+.login-card p{color:var(--muted);font-size:14px;line-height:1.6}
+.messages-wrap{max-width:820px;margin:0 auto;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.date-sep{text-align:center;color:var(--muted);font-size:12px;margin:14px 0}
+.msg{max-width:78%;padding:8px 12px;border-radius:12px;font-size:15px;line-height:1.45;word-break:break-word;align-self:flex-start;background:#1a2734}
+.msg.own{align-self:flex-end;background:var(--own)}
+.msg .sender{font-size:13px;color:#8fb5de;margin-bottom:2px;font-weight:600}
+.msg .time{font-size:11px;color:#7f95ab;float:right;margin-top:4px;opacity:.8}
+.msg img.media{max-width:100%;max-height:320px;border-radius:10px;display:block;margin-bottom:6px;cursor:pointer}
+.msg video.media{max-width:100%;max-height:320px;border-radius:10px;background:#000}
+.msg audio{width:280px;height:32px;margin:4px 0}
+.doc-chip{display:inline-flex;align-items:center;gap:6px;background:#202c3a;border-radius:8px;padding:6px 10px;color:#d5e2f0;text-decoration:none;font-size:13px;margin-top:4px}
+.doc-chip:hover{background:#273748}
+#olderBtn{display:block;margin:18px auto;background:var(--card);color:#a9c5e0;border:none;border-radius:10px;padding:9px 18px;cursor:pointer;font-size:14px}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;z-index:50;cursor:zoom-out}
+.lightbox.open{display:flex}.lightbox img{max-width:94%;max-height:94%}
+.chat-headbar{padding:10px 14px;background:var(--card);border-bottom:1px solid #243647;font-size:15px}
+</style>
+</head>
+<body>
+<header>
+  <button id="backBtn" aria-label="Назад">←</button>
+  <div class="back-title">🗂 Архив чатов</div>
+  <div class="sub" id="statsLine"></div>
+</header>
+<div class="searchbar"><input id="searchInput" placeholder="Поиск по истории…"/></div>
+<main>
+  <section id="view-chats" class="view active"></section>
+  <section id="view-messages" class="view"></section>
+  <section id="view-search" class="view"></section>
+</main>
+<div class="lightbox" id="lightbox"><img id="lightboxImg" alt=""/></div>
+<script>
+const $ = s => document.querySelector(s);
+let state = {chat:null, msgs:[], oldestLoaded:0};
+let loggedOut = false;
+
+async function api(url){
+  const r = await fetch(url, {headers:{'Accept':'application/json'}});
+  if(r.status === 401){ loggedOut = true; throw new Error('unauthorized'); }
+  if(!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+const fmtD = ts => new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit'});
+const fmtT = ts => new Date(ts*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+
+function show(view){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active', v.id===view));
+  $('#backBtn').style.display = view==='view-chats' ? 'none':'block';
+}
+$('#backBtn').onclick = ()=>{ location.hash=''; state.chat=null; renderChats($('#searchInput').value.trim()); };
+
+function loginCard(txt){ return `<div class="login-card"><h2>Нужна авторизация</h2><p>${txt||'Запроси ссылку командой /webapp в боте и открой её в браузере.'}</p></div>`; }
+function errCard(e){ return `<div class="login-card"><h2>Ошибка</h2><p>${esc(e.message)}</p></div>`; }
+
+async function renderChats(q){
+  const v = $('#view-chats'); show('view-chats');
+  try{
+    const data = await api('/api/chats?limit=500');
+    let rows = data.chats||[];
+    if(q) rows = rows.filter(r=>((r.title||'')+' '+(r.username||'')).toLowerCase().includes(q.toLowerCase()));
+    if(!rows.length){ v.innerHTML = loginCard('Сохранённых чатов пока нет — запусти /login в боте.'); return; }
+    v.innerHTML = rows.map(r=>{
+      const uname = r.username? '@'+esc(r.username) : '';
+      const meta = [uname, (r.msg_count||0).toLocaleString('ru-RU')+' сообщ.', r.last_ts?'до '+fmtD(r.last_ts):''].filter(Boolean).join(' · ');
+      return `<div class="chat-item" data-key="${esc(r.chat_key)}">
+        <div class="avatar">${r.type==='private'?'👤':r.type==='channel'?'📢':'👥'}</div>
+        <div class="chat-main"><div class="chat-name">${esc(r.title||r.chat_key)}</div>
+        <div class="chat-meta">${esc(meta)}<br><span style="color:#5d7d9f;font-size:12px">${esc(r.chat_key)}</span></div></div></div>`;
+    }).join('');
+    v.querySelectorAll('.chat-item').forEach(el=> el.onclick = ()=>{ location.hash = '#/chat/'+el.dataset.key; });
+  }catch(e){ if(loggedOut) v.innerHTML = loginCard(); else v.innerHTML = errCard(e); }
+}
+
+async function renderMessages(key){
+  const v = $('#view-messages'); show('view-messages');
+  try{
+    const first = await api('/api/messages?chat='+encodeURIComponent(key)+'&limit=100');
+    state.chat = first.chat;
+    state.msgs = (first.messages||[]).reverse();          // oldest -> newest
+    if(state.msgs.length) state.oldestLoaded = Math.min(...state.msgs.map(m=>m.msg_id));
+    v.innerHTML = chatHead(key) + '<div class="messages-wrap" id="msgWrap"></div>';
+    renderMsgs();
+  }catch(e){ if(loggedOut) v.innerHTML = loginCard(); else v.innerHTML = errCard(e); }
+}
+
+function chatHead(){
+  const c = state.chat||{};
+  return `<div class="chat-headbar"><b>${esc(c.title||'')}</b> ${c.username?'@'+esc(c.username)+' ':''}<span style="color:var(--muted);font-size:13px">${(c.msg_count||0).toLocaleString('ru-RU')} сообщений сохранено</span></div>`;
+}
+
+function renderMsgs(){
+  const wrap = $('#msgWrap'); if(!wrap) return;
+  let html = '', lastDay = '';
+  const isGroupChat = state.chat && ['group','channel'].includes(state.chat.type);
+  for(const m of state.msgs){
+    const dkey = dayOf(m.date_ts*1000);
+    if(dkey!==lastDay){ html += `<div class="date-sep">${dkey}</div>`; lastDay=dkey; }
+    let media = '';
+    const mp = m.media_url || '', kind = m.media_kind || '';
+    if(mp && kind==='photo') media = `<img class="media" src="${esc(mp)}" alt="" loading="lazy"/>`;
+    else if(mp && (kind==='video')) media = `<video class="media" controls preload="metadata" src="${esc(mp)}"></video>`;
+    else if(mp && (kind==='voice'||kind==='audio')) media = `<audio controls src="${esc(mp)}"></audio>`;
+    else if(mp) media = `<a class="doc-chip" href="${esc(mp)}" target="_blank">📎 документ</a>`;
+    const body = m.text ? esc(m.text).replace(/\n/g,'<br>') : (media?'':'[пусто]');
+    let sender='';
+    if(isGroupChat && !m.is_from_me && m.sender_name) sender = `<div class="sender">${esc(m.sender_name)}</div>`;
+    else if(m.is_from_me) sender = `<div class="sender">Ты</div>`;
+    html += `<div class="msg ${m.is_from_me?'own':''}">${sender}${media}${body}<div class="time">${fmtT(m.date_ts*1000)}</div></div>`;
+  }
+  wrap.innerHTML = html + `<button id="olderBtn" style="display:${state.msgs.length>=95?'block':'none'}">⬆ Загрузить старше</button>`;
+  const btn = $('#olderBtn');
+  if(btn) btn.onclick = async ()=>{
+    try{
+      const old = await api('/api/messages?chat='+encodeURIComponent(state.chat.chat_key)+'&limit=100&before_id='+state.oldestLoaded);
+      const oldMsgs = (old.messages||[]).reverse();
+      if(!oldMsgs.length) return;
+      state.msgs = [...oldMsgs, ...state.msgs];
+      state.oldestLoaded = Math.min(...state.msgs.map(m=>m.msg_id));
+      renderMsgs();
+    }catch(e){}
+  };
+  wrap.querySelectorAll('img.media').forEach(img=> img.onclick=()=>{ $('#lightboxImg').src=img.src; $('#lightbox').classList.add('open'); });
+}
+function dayOf(ms){ return new Date(ms).toLocaleDateString('ru-RU',{day:'2-digit',month:'long',year:'numeric'}); }
+$('#lightbox').onclick = ()=> $('#lightbox').classList.remove('open');
+
+async function renderSearch(q){
+  const v = $('#view-search'); show('view-search');
+  try{
+    const data = await api('/api/search?q='+encodeURIComponent(q)+'&limit=50');
+    const rows = data.results||[];
+    if(!rows.length){ v.innerHTML = `<div class="login-card"><h2>Ничего не найдено</h2><p>По запросу «${esc(q)}» совпадений нет.</p></div>`; return; }
+    v.innerHTML = '<div class="messages-wrap">' + rows.map(r=>{
+      const txt = (r.text||'').trim().slice(0,90) || '[медиа]';
+      return `<div class="chat-item" data-key="${esc(r.chat_key)}"><div class="avatar">💬</div><div class="chat-main">
+       <div class="chat-name">${esc(r.title||r.chat_key)}</div>
+       <div class="chat-meta">${fmtD(r.date_ts*1000)} · ${esc(txt)}</div></div></div>`;
+    }).join('') + '</div>';
+    v.querySelectorAll('.chat-item').forEach(el=> el.onclick=()=>{ location.hash='#/chat/'+el.dataset.key; });
+  }catch(e){ if(loggedOut) v.innerHTML = loginCard(); else v.innerHTML = errCard(e); }
+}
+
+let t;
+$('#searchInput').oninput = ()=>{ clearTimeout(t); t=setTimeout(()=>{
+  const q = $('#searchInput').value.trim();
+  if(!q){ renderChats(''); return; }
+  location.hash = '#/search/'+encodeURIComponent(q);
+}, 300); };
+
+async function route(){
+  const h = location.hash||'';
+  if(h.startsWith('#/chat/')){ await renderMessages(decodeURIComponent(h.slice(6))); }
+  else if(h.startsWith('#/search/')){ const q=decodeURIComponent(h.slice(7)); $('#searchInput').value=q.replace(/\+/g,' '); renderSearch(q); }
+  else { state.chat=null; renderChats($('#searchInput').value.trim()); }
+}
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

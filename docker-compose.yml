@@ -1,0 +1,17 @@
+services:
+  archiver:
+    build: .
+    container_name: tg-archiver
+    restart: unless-stopped
+    env_file: ./.env
+    environment:
+      TZ: Europe/Moscow
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:8092:8092"
+    volumes:
+      - ./data:/data
+    logging:
+      options:
+        max-size: "50m"
+        max-file: "3"
